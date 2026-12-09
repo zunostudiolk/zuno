@@ -1,0 +1,11 @@
+{
+  "name":"zuno-play-chat","version":"0.1.0","private":true,
+  "description":"Zuno: Play & Chat — Windows desktop app",
+  "main":"desktop/main.cjs",
+  "scripts":{"start":"electron .","dev":"electron .","dist:win":"electron-builder --win nsis","pack:win":"electron-builder --win dir"},
+  "devDependencies":{"electron":"^35.0.0","electron-builder":"^26.0.12"},
+  "build":{"appId":"lk.zunostudio.playchat","productName":"Zuno: Play & Chat","directories":{"output":"release","buildResources":"icons"},
+    "files":["index.html","styles.css","app.js","manifest.json","desktop/**/*","icons/**/*","package.json"],
+    "win":{"target":[{"target":"nsis","arch":["x64"]}],"icon":"icons/zuno.ico","artifactName":"Zuno-Setup-${version}-${arch}.${ext}"},
+    "nsis":{"oneClick":false,"perMachine":false,"allowToChangeInstallationDirectory":true,"createDesktopShortcut":true,"createStartMenuShortcut":true,"shortcutName":"Zuno: Play & Chat","installerIcon":"icons/zuno.ico","uninstallerIcon":"icons/zuno.ico"}}
+}
