@@ -87,7 +87,14 @@ async function resolveChannel(name) {
   const { data, error } = await supabase.from('channels').select('id,name')
     .in('community_id', ids).eq('name', name).limit(1).maybeSingle();
   if (error) throw error;
-  if (!data) throw new Error('Channel not found in your Zuno space.');
+  if (!data) {
+    const { data: created, error: createError } = await supabase.from('channels')
+      .insert({community_id:ids[0], name, channel_type:'text'}).select('id').single();
+    if (createError) throw createError;
+    cached[name] = created.id;
+    localStorage.setItem('zuno:cloudChannels', JSON.stringify(cached));
+    return created.id;
+  }
   cached[name] = data.id;
   localStorage.setItem('zuno:cloudChannels', JSON.stringify(cached));
   return data.id;
