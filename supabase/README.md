@@ -27,3 +27,20 @@ WebRTC carries audio/video/screen media peer-to-peer where possible. Supabase Re
 5. Windows installer signing, update mechanism, release verification.
 
 This is an initial backend schema, not a complete production security review. Moderation administration, abuse rate limits, call signalling authorization, retention/deletion workflows and end-to-end encryption require further implementation and testing before public launch.
+
+## Enable Guest access (required)
+
+The database migrations are already applied to the project, but anonymous authentication is a dashboard-level Auth provider setting and is not exposed by the connected project-management tools.
+
+1. Open [Zuno Authentication Providers](https://supabase.com/dashboard/project/lmxogpgkeivobepnojql/auth/providers).
+2. Find **Anonymous Sign-Ins** (under the Auth providers / sign-in options area).
+3. Enable it and save.
+4. Restart the Zuno Windows app.
+
+Zuno then calls `supabase.auth.signInAnonymously()`. The UI labels this session **Guest**; there is no email/password registration screen. Anonymous accounts are device-session identities and can be lost if the app's local data is cleared or the user moves to another device. Add account linking/recovery before public launch.
+
+## First connected feature slice
+
+`cloud.js` is loaded by `index.html` and is included in the Electron package. It uses the public publishable key only. On startup it creates/resumes an anonymous session, relies on the database trigger to create the Guest profile, creates a private starter community and the default text channels, loads channel messages, and subscribes to new message inserts.
+
+The initial connected chat supports the starter text channels and channels created in the local channel UI. It does not yet implement synchronized friend lists, DM/group conversation creation, file upload UI, voice/video calls, group calls, screen sharing, TURN credentials, or notifications. Those are separate development milestones; the database tables alone do not mean those features are already usable.
