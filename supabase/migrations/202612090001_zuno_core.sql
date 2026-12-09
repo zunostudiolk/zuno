@@ -182,7 +182,7 @@ create policy "community owner edits channels" on public.channels for update to 
 create policy "conversation members read conversations" on public.conversations for select to authenticated using (private.zuno_is_conversation_member(id));
 create policy "guest creates conversation" on public.conversations for insert to authenticated with check (created_by = (select auth.uid()));
 create policy "conversation members read membership" on public.conversation_members for select to authenticated using (private.zuno_is_conversation_member(conversation_id));
-create policy "creator adds conversation members" on public.conversation_members for insert to authenticated with check (exists (select 1 from public.conversations c where c.id = conversation_id and c.created_by = (select auth.uid())) or user_id = (select auth.uid()));
+create policy "conversation creator adds members" on public.conversation_members for insert to authenticated with check (exists (select 1 from public.conversations c where c.id = conversation_id and c.created_by = (select auth.uid())));
 
 create policy "members read messages" on public.messages for select to authenticated using ((channel_id is not null and private.zuno_is_channel_member(channel_id)) or (conversation_id is not null and private.zuno_is_conversation_member(conversation_id)));
 create policy "guest sends own messages" on public.messages for insert to authenticated with check (sender_id = (select auth.uid()) and ((channel_id is not null and private.zuno_is_channel_member(channel_id)) or (conversation_id is not null and private.zuno_is_conversation_member(conversation_id))));
