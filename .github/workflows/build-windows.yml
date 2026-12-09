@@ -10,6 +10,7 @@ on:
       - "index.html"
       - "styles.css"
       - "app.js"
+      - "cloud.js"
       - "package.json"
       - ".github/workflows/build-windows.yml"
 
