@@ -1,0 +1,1 @@
+// Intentionally minimal preload. The renderer does not receive Node.js access.
