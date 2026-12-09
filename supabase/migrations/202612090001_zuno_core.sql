@@ -139,41 +139,53 @@ alter table public.user_reports enable row level security;
 alter table public.call_rooms enable row level security;
 alter table public.call_participants enable row level security;
 
-create or replace function public.zuno_is_community_member(target_community uuid)
-returns boolean language sql stable security invoker set search_path = ''
-as $$ select exists (select 1 from public.community_members cm where cm.community_id = target_community and cm.user_id = (select auth.uid())) $$;
+-- Membership checks live in a non-exposed schema to avoid recursive RLS policy evaluation.
+create schema if not exists private;
+revoke all on schema private from public;
+grant usage on schema private to authenticated;
 
-create or replace function public.zuno_is_conversation_member(target_conversation uuid)
-returns boolean language sql stable security invoker set search_path = ''
-as $$ select exists (select 1 from public.conversation_members cm where cm.conversation_id = target_conversation and cm.user_id = (select auth.uid())) $$;
+create or replace function private.zuno_is_community_member(target_community uuid)
+returns boolean language sql stable security definer set search_path = ''
+as $$ select (select auth.uid()) is not null and exists (select 1 from public.community_members cm where cm.community_id = target_community and cm.user_id = (select auth.uid())) $$;
 
-create or replace function public.zuno_is_channel_member(target_channel uuid)
-returns boolean language sql stable security invoker set search_path = ''
-as $$ select exists (select 1 from public.channels c join public.community_members cm on cm.community_id = c.community_id where c.id = target_channel and cm.user_id = (select auth.uid())) $$;
+create or replace function private.zuno_is_conversation_member(target_conversation uuid)
+returns boolean language sql stable security definer set search_path = ''
+as $$ select (select auth.uid()) is not null and exists (select 1 from public.conversation_members cm where cm.conversation_id = target_conversation and cm.user_id = (select auth.uid())) $$;
+
+create or replace function private.zuno_is_channel_member(target_channel uuid)
+returns boolean language sql stable security definer set search_path = ''
+as $$ select (select auth.uid()) is not null and exists (select 1 from public.channels c join public.community_members cm on cm.community_id = c.community_id where c.id = target_channel and cm.user_id = (select auth.uid())) $$;
+
+revoke all on function private.zuno_is_community_member(uuid) from public;
+revoke all on function private.zuno_is_conversation_member(uuid) from public;
+revoke all on function private.zuno_is_channel_member(uuid) from public;
+grant execute on function private.zuno_is_community_member(uuid) to authenticated;
+grant execute on function private.zuno_is_conversation_member(uuid) to authenticated;
+grant execute on function private.zuno_is_channel_member(uuid) to authenticated;
 
 create policy "profiles visible to signed-in guests" on public.profiles for select to authenticated using (true);
 create policy "profile owner inserts self" on public.profiles for insert to authenticated with check ((select auth.uid()) = id);
 create policy "profile owner updates self" on public.profiles for update to authenticated using ((select auth.uid()) = id) with check ((select auth.uid()) = id);
 
-create policy "public communities discoverable" on public.communities for select to authenticated using (visibility = 'public' or owner_id = (select auth.uid()) or public.zuno_is_community_member(id));
+create policy "public communities discoverable" on public.communities for select to authenticated using (visibility = 'public' or owner_id = (select auth.uid()) or private.zuno_is_community_member(id));
 create policy "guest creates own community" on public.communities for insert to authenticated with check (owner_id = (select auth.uid()));
 create policy "community owner updates" on public.communities for update to authenticated using (owner_id = (select auth.uid())) with check (owner_id = (select auth.uid()));
 
-create policy "members list community members" on public.community_members for select to authenticated using (public.zuno_is_community_member(community_id));
+create policy "members list community members" on public.community_members for select to authenticated using (private.zuno_is_community_member(community_id));
 create policy "community owner adds members" on public.community_members for insert to authenticated with check (exists (select 1 from public.communities c where c.id = community_id and c.owner_id = (select auth.uid())) or user_id = (select auth.uid()) and exists (select 1 from public.communities c where c.id = community_id and c.visibility = 'public'));
 create policy "member leaves or owner removes" on public.community_members for delete to authenticated using (user_id = (select auth.uid()) or exists (select 1 from public.communities c where c.id = community_id and c.owner_id = (select auth.uid())));
 
-create policy "community members read channels" on public.channels for select to authenticated using (public.zuno_is_community_member(community_id));
+create policy "community members read channels" on public.channels for select to authenticated using (private.zuno_is_community_member(community_id));
 create policy "community owner creates channels" on public.channels for insert to authenticated with check (exists (select 1 from public.communities c where c.id = community_id and c.owner_id = (select auth.uid())));
 create policy "community owner edits channels" on public.channels for update to authenticated using (exists (select 1 from public.communities c where c.id = community_id and c.owner_id = (select auth.uid()))) with check (exists (select 1 from public.communities c where c.id = community_id and c.owner_id = (select auth.uid())));
 
-create policy "conversation members read conversations" on public.conversations for select to authenticated using (public.zuno_is_conversation_member(id));
+create policy "conversation members read conversations" on public.conversations for select to authenticated using (private.zuno_is_conversation_member(id));
 create policy "guest creates conversation" on public.conversations for insert to authenticated with check (created_by = (select auth.uid()));
-create policy "conversation members read membership" on public.conversation_members for select to authenticated using (public.zuno_is_conversation_member(conversation_id));
+create policy "conversation members read membership" on public.conversation_members for select to authenticated using (private.zuno_is_conversation_member(conversation_id));
 create policy "creator adds conversation members" on public.conversation_members for insert to authenticated with check (exists (select 1 from public.conversations c where c.id = conversation_id and c.created_by = (select auth.uid())) or user_id = (select auth.uid()));
 
-create policy "members read messages" on public.messages for select to authenticated using ((channel_id is not null and public.zuno_is_channel_member(channel_id)) or (conversation_id is not null and public.zuno_is_conversation_member(conversation_id)));
-create policy "guest sends own messages" on public.messages for insert to authenticated with check (sender_id = (select auth.uid()) and ((channel_id is not null and public.zuno_is_channel_member(channel_id)) or (conversation_id is not null and public.zuno_is_conversation_member(conversation_id))));
+create policy "members read messages" on public.messages for select to authenticated using ((channel_id is not null and private.zuno_is_channel_member(channel_id)) or (conversation_id is not null and private.zuno_is_conversation_member(conversation_id)));
+create policy "guest sends own messages" on public.messages for insert to authenticated with check (sender_id = (select auth.uid()) and ((channel_id is not null and private.zuno_is_channel_member(channel_id)) or (conversation_id is not null and private.zuno_is_conversation_member(conversation_id))));
 create policy "sender edits own messages" on public.messages for update to authenticated using (sender_id = (select auth.uid())) with check (sender_id = (select auth.uid()));
 
 create policy "participants see friend requests" on public.friend_requests for select to authenticated using (sender_id = (select auth.uid()) or recipient_id = (select auth.uid()));
@@ -188,18 +200,18 @@ create policy "reporter creates report" on public.user_reports for insert to aut
 create policy "reporter reads own reports" on public.user_reports for select to authenticated using (reporter_id = (select auth.uid()));
 
 create policy "call participants read rooms" on public.call_rooms for select to authenticated using (
-  (conversation_id is not null and public.zuno_is_conversation_member(conversation_id)) or
-  (channel_id is not null and public.zuno_is_channel_member(channel_id))
+  (conversation_id is not null and private.zuno_is_conversation_member(conversation_id)) or
+  (channel_id is not null and private.zuno_is_channel_member(channel_id))
 );
 create policy "call creator starts room" on public.call_rooms for insert to authenticated with check (
   created_by = (select auth.uid()) and (
-    (conversation_id is not null and public.zuno_is_conversation_member(conversation_id)) or
-    (channel_id is not null and public.zuno_is_channel_member(channel_id))
+    (conversation_id is not null and private.zuno_is_conversation_member(conversation_id)) or
+    (channel_id is not null and private.zuno_is_channel_member(channel_id))
   )
 );
 create policy "call creator updates room" on public.call_rooms for update to authenticated using (created_by = (select auth.uid())) with check (created_by = (select auth.uid()));
-create policy "call members read participants" on public.call_participants for select to authenticated using (exists (select 1 from public.call_rooms cr where cr.id = call_id and ((cr.conversation_id is not null and public.zuno_is_conversation_member(cr.conversation_id)) or (cr.channel_id is not null and public.zuno_is_channel_member(cr.channel_id)))));
-create policy "call member joins self" on public.call_participants for insert to authenticated with check (user_id = (select auth.uid()) and exists (select 1 from public.call_rooms cr where cr.id = call_id and ((cr.conversation_id is not null and public.zuno_is_conversation_member(cr.conversation_id)) or (cr.channel_id is not null and public.zuno_is_channel_member(cr.channel_id)))));
+create policy "call members read participants" on public.call_participants for select to authenticated using (exists (select 1 from public.call_rooms cr where cr.id = call_id and ((cr.conversation_id is not null and private.zuno_is_conversation_member(cr.conversation_id)) or (cr.channel_id is not null and private.zuno_is_channel_member(cr.channel_id)))));
+create policy "call member joins self" on public.call_participants for insert to authenticated with check (user_id = (select auth.uid()) and exists (select 1 from public.call_rooms cr where cr.id = call_id and ((cr.conversation_id is not null and private.zuno_is_conversation_member(cr.conversation_id)) or (cr.channel_id is not null and private.zuno_is_channel_member(cr.channel_id)))));
 create policy "call member leaves self" on public.call_participants for update to authenticated using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
 
 -- Realtime publication: chat messages and presence-related membership events.
